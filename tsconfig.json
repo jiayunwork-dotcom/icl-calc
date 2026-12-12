@@ -18,10 +18,16 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
+    // The release tooling under .github/scripts and vite-plugins imports
+    // sibling modules with an explicit .ts extension so Node can run the
+    // files directly (type stripping) without a build step. Allowed because
+    // this config is noEmit-only; it can never emit a file with a .ts path.
+    "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "types": ["node", "vitest/globals", "vite/client"]
   },
-  "include": [
-    "src"
-  ]
+  "include": ["src", "vite-plugins", ".github/scripts"],
+  // coverage-comment.js is a plain-JS github-script action module predating
+  // this tooling; keep it out of the typecheck rather than retrofitting types.
+  "exclude": ["node_modules", "build", "coverage", ".github/scripts/coverage-comment.js"]
 }

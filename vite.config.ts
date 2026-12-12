@@ -3,20 +3,42 @@ import { defineConfig } from 'vite';
 import coverageThresholds from './coverage-thresholds.json';
 import pkg from './package.json';
 import react from '@vitejs/plugin-react';
+import { relocateSourceMaps } from './vite-plugins/relocate-source-maps';
+import {
+  resolveCommitSha,
+  resolveVersion,
+  shortCommit
+} from './src/release/release-id';
 
 export default defineConfig(({ mode }) => ({
   // Must match package.json "homepage" - the app is served from a sub-path.
   base: '/icl-calc/',
-  plugins: [react()],
+  plugins: [react(), relocateSourceMaps()],
   build: {
     // Vite defaults to dist/. The deploy job publishes ./build and
     // e2e/setup.sh symlinks ../../build; keeping the name avoids churn.
     outDir: 'build',
-    // Vite 4 defaults this to false. The oracle deployed .map files to
-    // the public gh-pages path and Sentry (src/index.tsx) fetches them
-    // for production error stack traces (issue #42 tracks reading that
-    // backlog) - leaving this off silently drops a live capability.
-    sourcemap: true,
+    // 'hidden', not true. The maps are still produced because Sentry needs
+    // them to symbolicate production stack traces (src/index.tsx, #95), but
+    // two things keep them off the public site:
+    //
+    //   1. 'hidden' emits the .map files WITHOUT any sourceMappingURL
+    //      directive, so the published JS/CSS neither embeds a mapping nor
+    //      tells a visitor where one lives. A plain true would append
+    //      `//# sourceMappingURL=...` to every entry script.
+    //   2. the relocate-source-maps plugin moves every emitted .map out of
+    //      ./build into ./sourcemaps before the bundle is handed to Pages.
+    //      ./build - the only directory the publish step ever serves -
+    //      therefore cannot contain a map even if a future change forgets
+    //      the directive policy. ./sourcemaps is uploaded to Sentry
+    //      out-of-band instead.
+    //
+    // The old `true` published .map files to the gh-pages path and let
+    // Sentry (src/index.tsx) fetch them for production traces; the
+    // out-of-band upload in the deploy workflow replaces that fetch without
+    // putting source on the public host (issue #42's backlog is closed by
+    // the same move).
+    sourcemap: 'hidden',
     // Pinned explicitly, matching Vite 4's own default ('modules'), so a
     // future Vite 5/6 upgrade cannot move this floor silently - it would
     // need to touch this line, which someone then has to review. The owner
@@ -40,7 +62,7 @@ export default defineConfig(({ mode }) => ({
     // correct whether or not a release was just cut. pkg.version remains
     // the fallback for local builds, where it is the only source there is.
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(
-      mode === 'test' ? '0.0.t' : (process.env.APP_VERSION ?? pkg.version)
+      resolveVersion(mode, pkg.version)
     ),
     // The commit this bundle was built from. The version alone cannot
     // identify a build: `deploy` publishes on every push to main, but
@@ -57,9 +79,18 @@ export default defineConfig(({ mode }) => ({
     // match it would reintroduce the exact false claim this exists to fix.
     // Local builds say 'dev', which is true.
     //
-    // Pinned in test mode for the same reason as the version above.
+    // Two shapes, one SHA. The footer renders the short (seven character)
+    // form - enough for a human to name a build, small enough for the link
+    // text - while the Sentry release in src/index.tsx uses the FULL sha.
+    // Seven characters are not unique under pressure: the release drill
+    // deliberately builds two commits whose first seven characters match,
+    // and a release keyed on the short form could no longer tell their maps
+    // apart. Pinned test values live in src/release/release-id.ts.
     'import.meta.env.VITE_APP_COMMIT': JSON.stringify(
-      mode === 'test' ? '0000000' : (process.env.GITHUB_SHA ?? 'dev').slice(0, 7)
+      shortCommit(resolveCommitSha(mode))
+    ),
+    'import.meta.env.VITE_APP_COMMIT_FULL': JSON.stringify(
+      resolveCommitSha(mode)
     )
   },
   test: {

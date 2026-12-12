@@ -135,12 +135,16 @@ if (import.meta.env.PROD) {
     // the version is kept alongside it because a bare SHA is unreadable when
     // triaging.
     //
-    // Both halves come from vite.config.ts's `define`. When source maps
-    // start being uploaded rather than published (#95 part 2), the release
-    // sentry-cli creates MUST be this same string, derived from the same two
-    // sources - package.json's version and the short GITHUB_SHA. If they
-    // ever diverge, symbolication fails silently.
-    release: `${import.meta.env.VITE_APP_VERSION}+${import.meta.env.VITE_APP_COMMIT}`,
+    // Both halves come from vite.config.ts's `define`. The uploaded maps
+    // are registered under the same string by .github/scripts/
+    // sentry-upload.ts, so the two MUST be derived identically
+    // (src/release/release-id.ts is the shared derivation). The commit half
+    // is the FULL sha, not the seven-character one the footer shows: two
+    // commits can share a short prefix, and a release keyed on it would hold
+    // two bundles' maps, letting a late event from the old build resolve to
+    // the new source. If either side ever drifts, symbolication fails or,
+    // worse, silently resolves to the wrong revision.
+    release: `${import.meta.env.VITE_APP_VERSION}+${import.meta.env.VITE_APP_COMMIT_FULL}`,
 
     // Constant today, and deliberately explicit rather than left to the
     // SDK's default: this init block only runs under `import.meta.env.PROD`

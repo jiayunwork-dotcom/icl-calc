@@ -443,6 +443,49 @@ jobs:
       - name: Build the bundle at the version just released
         run: npm run build
 
+      # Source maps are no longer shipped to gh-pages: vite.config.ts sets
+      # sourcemap 'hidden' (no sourceMappingURL in the public JS/CSS) and the
+      # relocate-source-maps plugin moves every emitted map out of ./build
+      # into ./sourcemaps. They reach Sentry only through this out-of-band
+      # upload, so visitors can never fetch the original source.
+      #
+      # This step is a hard gate, not best effort. The upload client exits
+      # non-zero unless the receiver CONFIRMS the release and every map, which
+      # covers both failure modes - an explicit reject and an ingest that
+      # accepts bytes but never acknowledges. Only a confirmed run writes the
+      # receipt the next step requires. SENTRY_URL/SENTRY_AUTH_TOKEN point at
+      # the real ingest in CI; the local release drill drives the same script
+      # against a stub to prove the gate and the recovery re-run offline.
+      - name: Upload source maps to Sentry and require confirmation
+        env:
+          SENTRY_URL: ${{ secrets.SENTRY_URL }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          node .github/scripts/sentry-upload.ts \
+            --sentry-url "$SENTRY_URL" \
+            --build-dir ./build \
+            --map-dir ./sourcemaps \
+            --receipt ./sentry-receipt.json \
+            --version "$APP_VERSION" \
+            --full-sha "$GITHUB_SHA" \
+            --short-commit "${GITHUB_SHA:0:7}"
+
+      # Re-scan the exact payload one last time and refuse to publish unless a
+      # receipt for THIS version+sha exists. A failed/ackless upload above
+      # therefore cannot reach Pages; once Sentry recovers, re-running this job
+      # re-runs the same release, and the receiver keeps every previously
+      # published path byte-identical (the immutability rule the drill pins).
+      - name: Verify the publish payload is map-free and diagnostics confirmed
+        run: |
+          node .github/scripts/pages-publish.ts \
+            --pages-url "${{ secrets.PAGES_RECEIVER_URL }}" \
+            --build-dir ./build \
+            --receipt ./sentry-receipt.json \
+            --version "$APP_VERSION" \
+            --full-sha "$GITHUB_SHA" \
+            --short-commit "${GITHUB_SHA:0:7}" \
+            --dry-run
+
       - name: Publish ./build to gh-pages (the live clinical tool)
         uses: peaceiris/actions-gh-pages@v4
         with:

@@ -8,6 +8,12 @@
 
 # production
 /build
+# Source maps are emitted here, away from the Pages publish tree, and uploaded
+# to Sentry out-of-band. Never commit or serve them.
+/sourcemaps
+
+# local release-drill receivers, stores and per-build scratch (offline drill)
+/.drill
 
 # misc
 .DS_Store
